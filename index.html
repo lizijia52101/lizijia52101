@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>KiKi印刷 - 上传工具</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:"Microsoft YaHei", sans-serif;background:#f5f5f5;padding:15px}
+.container{max-width:500px;margin:0 auto;background:#fff;padding:25px;border-radius:16px;box-shadow:0 2px 10px rgba(0,0,0,0.05)}
+h3{color:#333;margin-bottom:20px;text-align:center}
+input{width:100%;padding:12px 15px;margin:8px 0;border:1px solid #e0e0e0;border-radius:8px;font-size:16px}
+input::placeholder{color:#999}
+button{width:100%;padding:14px;margin-top:10px;border:none;border-radius:8px;font-size:16px;font-weight:bold;cursor:pointer}
+#loadBtn{background:#ff4d6a;color:#fff}
+#submitBtn{background:#ccc;color:#fff;pointer-events:none}
+#submitBtn.active{background:#ff4d6a;pointer-events:auto}
+
+#preview{
+  margin:20px 0;
+  position:relative;
+  width:100%;
+  aspect-ratio:54/86;
+  border:1px solid #eee;
+  border-radius:4px;
+  overflow:hidden;
+  background:#fafafa;
+  display:block;
+}
+
+#cropBox{
+  position:absolute;
+  width:100%;
+  height:100%;
+  touch-action:none;
+  cursor:grab;
+}
+#cropBox:active{
+  cursor:grabbing;
+}
+
+#previewImg{
+  position:absolute;
+  max-width:none;
+  user-select:none;
+  transform-origin: center center;
+  will-change: transform, left, top;
+}
+
+.bleed-line{
+  position:absolute;
+  left:3mm;
+  top:3mm;
+  right:3mm;
+  bottom:3mm;
+  border:2px dashed #ff4d6a;
+  pointer-events:none;
+  z-index:10;
+}
+
+.loading{
+  position:absolute;
+  top:0;left:0;right:0;bottom:0;
+  background:rgba(255,255,255,0.8);
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  z-index:5;
+  color:#666;
+  font-size:14px;
+}
+</style>
+</head>
+<body>
+
+<div class="container">
+  <h3>KiKi印刷工作室</h3>
+  <input id="orderId" placeholder="请输入拼多多订单号" required>
+  <input id="widthMm" placeholder="宽度(mm)" value="54">
+  <input id="heightMm" placeholder="高度(mm)" value="86">
+  <input type="file" id="file" accept="image/*" required>
+
+  <button id="loadBtn" onclick="loadImage()">加载图片并拖动</button>
+  <button id="submitBtn" onclick="submitOrder()">确认提交</button>
+
+  <div id="preview">
+    <div class="loading" id="loadingTip">请点击上方按钮加载图片</div>
+    <div id="cropBox">
+      < img id="previewImg">
+    </div>
+    <div class="bleed-line"></div>
+  </div>
+</div>
+
+<script>
+// ========== 已替换为你的企业微信机器人 Webhook ==========
+const WEBHOOK_URL = "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=0d8e8f70-551a-425b-b2aa-6bd235425a02";
+
+const submitted = JSON.parse(localStorage.getItem('kikiPrintOrders') || '[]');
+let img = document.getElementById('previewImg');
+let cropBox = document.getElementById('cropBox');
+let loadingTip = document.getElementById('loadingTip');
+let submitBtn = document.getElementById('submitBtn');
+
+let startX, startY, imgLeft, imgTop;
+let imgW, imgH, boxW, boxH;
+let scale = 1;
+let lastScale = 1;
+
+function loadImage() {
+  const order = document.getElementById('orderId').value.trim();
+  const w = parseFloat(document.getElementById('widthMm').value);
+  const h = parseFloat(document.getElementById('heightMm').value);
+  const file = document.getElementById('file').files[0];
+
+  if (!order || !w || !h || !file) {
+    alert('请填写完整信息并选择图片！');
+    return;
+  }
+  if (submitted.includes(order)) {
+    alert('该订单已上传，不可重复提交！');
+    return;
+  }
+
+  loadingTip.textContent = "图片加载中...";
+  submitBtn.classList.remove('active');
+  scale = 1;
+  img.style.transform = `scale(${scale})`;
+
+  const reader = new FileReader();
+  reader.onload = function(e) {
+    img.onload = function() {
+      initPosition();
+      loadingTip.style.display = 'none';
+      submitBtn.classList.add('active');
+    };
+    img.src = e.target.result;
+  };
+  reader.readAsDataURL(file);
+}
+
+function initPosition() {
+  boxW = cropBox.offsetWidth;
+  boxH = cropBox.offsetHeight;
+
+  const baseScale = Math.max(boxW / img.naturalWidth, boxH / img.naturalHeight);
+  imgW = img.naturalWidth * baseScale;
+  imgH = img.naturalHeight * baseScale;
+
+  img.style.width = imgW + 'px';
+  img.style.height = imgH + 'px';
+
+  imgLeft = (boxW - imgW) / 2;
+  imgTop = (boxH - imgH) / 2;
+  img.style.left = imgLeft + 'px';
+  img.style.top = imgTop + 'px';
+}
+
+// 鼠标拖动
+cropBox.addEventListener('mousedown', (e) => {
+  e.preventDefault();
+  startX = e.clientX - imgLeft;
+  startY = e.clientY - imgTop;
+  window.addEventListener('mousemove', onMouseMove);
+  window.addEventListener('mouseup', onMouseUp);
+});
+
+function onMouseMove(e) {
+  imgLeft = e.clientX - startX;
+  imgTop = e.clientY - startY;
+  img.style.left = imgLeft + 'px';
+  img.style.top = imgTop + 'px';
+}
+
+function onMouseUp() {
+  window.removeEventListener('mousemove', onMouseMove);
+  window.removeEventListener('mouseup', onMouseUp);
+}
+
+// 滚轮缩放
+cropBox.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  const delta = e.deltaY > 0 ? 0.9 : 1.1;
+  const newScale = scale * delta;
+  if (newScale >= 0.5 && newScale <= 3) {
+    scale = newScale;
+    img.style.transform = `scale(${scale})`;
+  }
+});
+
+// 触摸拖动 & 双指缩放
+cropBox.addEventListener('touchstart', (e) => {
+  e.preventDefault();
+  if (e.touches.length === 1) {
+    const touch = e.touches[0];
+    startX = touch.clientX - imgLeft;
+    startY = touch.clientY - imgTop;
+  } else if (e.touches.length === 2) {
+    const dx = e.touches[0].clientX - e.touches[1].clientX;
+    const dy = e.touches[0].clientY - e.touches[1].clientY;
+    lastScale = Math.sqrt(dx * dx + dy * dy);
+  }
+});
+
+cropBox.addEventListener('touchmove', (e) => {
+  e.preventDefault();
+  if (e.touches.length === 1) {
+    const touch = e.touches[0];
+    imgLeft = touch.clientX - startX;
+    imgTop = touch.clientY - startY;
+    img.style.left = imgLeft + 'px';
+    img.style.top = imgTop + 'px';
+  } else if (e.touches.length === 2) {
+    const dx = e.touches[0].clientX - e.touches[1].clientX;
+    const dy = e.touches[0].clientY - e.touches[1].clientY;
+    const distance = Math.sqrt(dx * dx + dy * dy);
+    const newScale = scale * (distance / lastScale);
+    if (newScale >= 0.5 && newScale <= 3) {
+      scale = newScale;
+      img.style.transform = `scale(${scale})`;
+    }
+    lastScale = distance;
+  }
+});
+
+cropBox.addEventListener('touchend', (e) => {
+  e.preventDefault();
+});
+
+// 提交 → 截图 + 发企业微信
+async function submitOrder() {
+  const orderId = document.getElementById('orderId').value.trim();
+  const w = document.getElementById('widthMm').value;
+  const h = document.getElementById('heightMm').value;
+
+  if (!orderId) {
+    alert('请填写订单号');
+    return;
+  }
+
+  // 把预览区域转成图片
+  const preview = document.getElementById('preview');
+  const canvas = await html2canvas(preview, { useCORS: true, scale: 2 });
+  const base64 = canvas.toDataURL('image/png').split(',')[1];
+
+  // 发给企业微信机器人
+  try {
+    // 先发送图片
+    const res1 = await fetch(WEBHOOK_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        msgtype: "image",
+        image: { base64, md5: "" }
+      })
+    });
+
+    // 再发送订单信息文本
+    const res2 = await fetch(WEBHOOK_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        msgtype: "text",
+        text: {
+          content: `✅ 新订单提交成功\n订单号：${orderId}\n尺寸：${w}×${h}mm\n来源：KiKi印刷上传工具`
+        }
+      })
+    });
+
+    if (res1.ok && res2.ok) {
+      submitted.push(orderId);
+      localStorage.setItem('kikiPrintOrders', JSON.stringify(submitted));
+      alert('上传成功！已发送到企业微信～');
+      submitBtn.textContent = "已提交";
+      submitBtn.classList.remove('active');
+    } else {
+      alert('发送失败，请检查网络或Webhook地址');
+    }
+  } catch (err) {
+    alert('发送失败，请检查网络或Webhook地址');
+    console.error(err);
+  }
+}
+</script>
+
+<!-- 必须引入这个库才能截图 -->
+<script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
+</body>
+</html>
